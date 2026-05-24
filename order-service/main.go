@@ -90,3 +90,5 @@ func main() {
 	log.Println("Order Service berjalan di port 8002...")
 	log.Fatal(app.Listen(":8002"))
 }
+
+replace pb => ../pb

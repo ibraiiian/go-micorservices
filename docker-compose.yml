@@ -15,13 +15,14 @@ services:
       retries: 5
 
   user-service:
+    user-service:
     build: ./user-service
     container_name: user-service
     restart: always
-    # ports: "8001:8001" DITUTUP DARI LUAR! Hanya bisa diakses internal Docker
+    expose:
+      - "50051" # <--- Tambahkan baris ini agar order-service bisa ngobrol lewat gRPC
     depends_on:
-      db:
-        condition: service_healthy
+      - db
 
   order-service:
     build: ./order-service
