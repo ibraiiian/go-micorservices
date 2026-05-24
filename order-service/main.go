@@ -1,94 +1,66 @@
 package main
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
-	"strconv"
+	"pb" // Merujuk ke folder pb bersama
+	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
-// Kita buat struct yang sama untuk menampung balasan dari user-service
 type User struct {
-	ID    UserID `json:"id"`
+	ID    uint   `json:"id"`
 	Name  string `json:"name"`
 	Email string `json:"email"`
 }
 
-type UserID uint
-
-func (id *UserID) UnmarshalJSON(data []byte) error {
-	var raw string
-	if len(data) > 0 && data[0] == '"' {
-		if err := json.Unmarshal(data, &raw); err != nil {
-			return err
-		}
-	} else {
-		raw = string(data)
-	}
-
-	value, err := strconv.ParseUint(raw, 10, 64)
-	if err != nil {
-		return err
-	}
-
-	*id = UserID(value)
-	return nil
-}
-
 func main() {
-	app := fiber.New(fiber.Config{
-		ReadBufferSize: 64 * 1024,
-	})
+	// 1. KONEK KE SERVER gRPC USER-SERVICE (PORT 50051)
+	// Kita gunakan DialInsecure karena ini dijalankan di jaringan lokal Docker yang aman
+	conn, err := grpc.Dial("user-service:50051", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		log.Fatalf("Gagal terhubung ke gRPC Server: %v", err)
+	}
+	defer conn.Close()
 
-	// Kita pakai GET dulu agar gampang di-test langsung lewat browser
+	// 2. Buat objek Client gRPC
+	grpcClient := pb.NewUserServiceClient(conn)
+
+	app := fiber.New()
+
 	app.Get("/create-order/:userid", func(c *fiber.Ctx) error {
 		userID := c.Params("userid")
 
-		// 1. Tembak User Service untuk minta data user
-		userServiceURL := fmt.Sprintf("http://user-service:8001/users/%s", userID)
-		resp, err := http.Get(userServiceURL)
+		// 3. PANGGIL FUNGSI gRPC (Bukan lewat HTTP Request lagi!)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
 
-		// Jika service mati atau network error
+		userResponse, err := grpcClient.GetUser(ctx, &pb.UserRequest{Id: userID})
+		
+		// Jika gRPC server membalas dengan error (User tidak ditemukan)
 		if err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": "Gagal menghubungi User Service"})
-		}
-		defer resp.Body.Close()
-
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": "Gagal membaca response User Service"})
-		}
-
-		// 2. Cek apakah user ditemukan (Jika user-service membalas error 404)
-		if resp.StatusCode != http.StatusOK {
-			return c.Status(400).JSON(fiber.Map{"error": "Order gagal: User tidak terdaftar!"})
-		}
-
-		// 3. Terjemahkan balasan JSON dari User Service ke dalam struct Go
-		var user User
-		if err := json.Unmarshal(body, &user); err != nil {
-			log.Printf("Gagal decode response User Service: %v, body: %s", err, string(body))
-			return c.Status(500).JSON(fiber.Map{
-				"error": "Gagal membaca data user",
-				"body":  string(body),
+			return c.Status(404).JSON(fiber.Map{
+				"error": "Order gagal: User tidak terdaftar di database gRPC!",
 			})
 		}
 
-		// 4. Jika semua aman, kembalikan status sukses beserta data user-nya
+		// 4. Bungkus data dari gRPC ke struct lokal untuk dikembalikan ke user
+		orderID := fmt.Sprintf("INV-%d-gRPC", time.Now().Unix())
 		return c.JSON(fiber.Map{
-			"message":       "Order berhasil dibuat!",
-			"order_id":      "INV-2026-999",
-			"customer_info": user, // <- Data ini hasil ngambil dari user-service!
+			"message":  "Order berhasil dibuat lewat gRPC!",
+			"order_id": orderID,
+			"customer_info": fiber.Map{
+				"id":    userResponse.GetId(),
+				"name":  userResponse.GetName(),
+				"email": userResponse.GetEmail(),
+			},
 		})
 	})
 
-	// Jalankan order-service di port 8002
-	log.Println("Order Service berjalan di port 8002...")
+	log.Println("Order Service (gRPC Client) berjalan di port 8002...")
 	log.Fatal(app.Listen(":8002"))
 }
-
-replace pb => ../pb

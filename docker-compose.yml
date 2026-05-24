@@ -8,35 +8,31 @@ services:
       POSTGRES_DB: ecommerce_db
     ports:
       - "5432:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U root -d ecommerce_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
 
   user-service:
-    user-service:
-    build: ./user-service
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
     container_name: user-service
     restart: always
     expose:
-      - "50051" # <--- Tambahkan baris ini agar order-service bisa ngobrol lewat gRPC
+      - "50051"
     depends_on:
       - db
 
   order-service:
-    build: ./order-service
+    build:
+      context: .
+      dockerfile: order-service/Dockerfile
     container_name: order-service
     depends_on:
       - user-service
-    # ports: "8002:8002" DITUTUP DARI LUAR! 
 
-  # --- TAMBAHAN BARU: API GATEWAY ---
   api-gateway:
     build: ./api-gateway
     container_name: api-gateway
     ports:
-      - "8000:8000" # SATU-SATUNYA PINTU YANG DIBUKA
+      - "8000:8000"
     depends_on:
       - user-service
       - order-service
