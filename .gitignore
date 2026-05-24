@@ -1,0 +1,8 @@
+.gocache/
+bin/
+tmp/
+*.exe
+*.test
+*.out
+.env
+.env.*

@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: postgres-db
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: secretpassword
+      POSTGRES_DB: ecommerce_db
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U root -d ecommerce_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  user-service:
+    build: ./user-service
+    container_name: user-service
+    restart: always
+    # ports: "8001:8001" DITUTUP DARI LUAR! Hanya bisa diakses internal Docker
+    depends_on:
+      db:
+        condition: service_healthy
+
+  order-service:
+    build: ./order-service
+    container_name: order-service
+    depends_on:
+      - user-service
+    # ports: "8002:8002" DITUTUP DARI LUAR! 
+
+  # --- TAMBAHAN BARU: API GATEWAY ---
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    ports:
+      - "8000:8000" # SATU-SATUNYA PINTU YANG DIBUKA
+    depends_on:
+      - user-service
+      - order-service
